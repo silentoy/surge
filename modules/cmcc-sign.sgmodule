@@ -1,0 +1,18 @@
+#!name=中国移动签到
+#!desc=每天 08:05 自动签到。首次使用请打开中国移动 App，进入「我的 → 签到有礼」一次，用于获取登录凭证。需要安装并信任 Surge 证书，并打开 HTTPS 解密。
+#!author=TG@ZenMoFiShi
+#!category=应用功能
+#!arguments=cron:5 8 * * *,timeout:120
+#!arguments-desc=cron 为每天的签到时间，5 段格式；timeout 为单次任务最长秒数。
+
+[Script]
+中国移动签到 = type=cron, cronexp="{{{cron}}}", script-path=https://raw.githubusercontent.com/silentoy/surge/main/scripts/cmcc_sign.surge.js, timeout={{{timeout}}}, wake-system=true
+中国移动签到-活动请求 = type=http-request, pattern=^https://wx\.10086\.cn/qwhdhub/api/mark/, script-path=https://raw.githubusercontent.com/silentoy/surge/main/scripts/cmcc_sign.surge.js, timeout=10
+中国移动签到-登录请求 = type=http-request, pattern=^https://wx\.10086\.cn/qwhdsso/appTokenLogin, script-path=https://raw.githubusercontent.com/silentoy/surge/main/scripts/cmcc_sign.surge.js, requires-body=true, max-size=1048576, timeout=10
+中国移动签到-自动登录请求 = type=http-request, pattern=^https://client\.app\.coc\.10086\.cn/biz-orange/LN/.+autoLogin, script-path=https://raw.githubusercontent.com/silentoy/surge/main/scripts/cmcc_sign.surge.js, requires-body=true, binary-body-mode=true, max-size=1048576, timeout=10
+中国移动签到-活动响应 = type=http-response, pattern=^https://wx\.10086\.cn/qwhdhub/qwhdmark/, script-path=https://raw.githubusercontent.com/silentoy/surge/main/scripts/cmcc_sign.surge.js, requires-body=false, full-header-mode=true, timeout=10
+中国移动签到-登录响应 = type=http-response, pattern=^https://wx\.10086\.cn/qwhdsso/appTokenLogin, script-path=https://raw.githubusercontent.com/silentoy/surge/main/scripts/cmcc_sign.surge.js, requires-body=true, full-header-mode=true, max-size=1048576, timeout=10
+中国移动签到-自动登录响应 = type=http-response, pattern=^https://client\.app\.coc\.10086\.cn/biz-orange/LN/.+autoLogin, script-path=https://raw.githubusercontent.com/silentoy/surge/main/scripts/cmcc_sign.surge.js, requires-body=true, binary-body-mode=true, full-header-mode=true, max-size=1048576, timeout=10
+
+[MITM]
+hostname = %APPEND% wx.10086.cn, client.app.coc.10086.cn
