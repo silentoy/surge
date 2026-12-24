@@ -2,6 +2,11 @@
 // 中国移动签到 · Surge
 // 原作者 TG@ZenMoFiShi · https://github.com/ZenmoFeiShi/Qx
 // 原脚本 v1.0.1；本文件只增加 Surge 运行时适配。
+// 2026-12-24 修复：
+//   1. Surge 的 binary-body-mode 会把 $request.body/$response.body 变成 Uint8Array，
+//      原代码只接受 string，导致 autoLogin 模板/响应体永远被跳过；
+//   2. Surge 的 full-header-mode 会把 headers 变成 [{field,value}] 数组，
+//      原 cmccHeader 用 Object.keys 取不到 Set-Cookie 等字段。
 
 function cmHex(s) {
   var o = new Uint8Array(s.length / 2);
@@ -268,8 +273,27 @@ function cmccAesEncStr(text, keyStr, ivStr) {
     return cmB64Enc(CM_AES.encrypt(cmUtf8Enc(text), cmccBytes(keyStr), cmccBytes(ivStr)));
 }
 
+// Surge binary-body-mode 下 body 是 Uint8Array（Scripting 的 Data 等也兼容），统一转成字符串
+function cmccBodyString(body) {
+    if (body == null) return "";
+    if (typeof body === "string") return body;
+    var bytes = null;
+    if (typeof body.toUint8Array === "function") {
+        try { bytes = body.toUint8Array(); } catch (e) { bytes = null; }
+    }
+    if (!bytes && typeof ArrayBuffer !== "undefined" && body instanceof ArrayBuffer) {
+        bytes = new Uint8Array(body);
+    }
+    if (!bytes && typeof body.length === "number" && typeof body.byteLength === "number") {
+        bytes = body;
+    }
+    if (bytes) return cmUtf8Dec(bytes);
+    return String(body);
+}
+
 function cmccAesDecStr(body, keyStr, ivStr) {
-    if (typeof body !== "string") return null;
+    body = cmccBodyString(body);
+    if (!body) return null;
     var ct = cmB64Dec(body);
     if (!ct || !ct.length) return null;
     var pt = CM_AES.decrypt(ct, cmccBytes(keyStr), cmccBytes(ivStr));
@@ -286,12 +310,30 @@ function cmccUuid() {
 }
 
 function cmccHeader(headers, name) {
-    var keys = Object.keys(headers || {});
-    for (var i = 0; i < keys.length; i++) {
-        if (keys[i].toLowerCase() === name.toLowerCase()) {
-            var v = headers[keys[i]];
-            return v == null ? "" : String(v);
+    if (!headers) return "";
+    var want = String(name || "").toLowerCase();
+    var i;
+    // Surge full-header-mode: [{field, value}, ...]，同一字段可能出现多次
+    if (Array.isArray(headers)) {
+        var parts = [];
+        for (i = 0; i < headers.length; i++) {
+            var item = headers[i] || {};
+            var field = String(item.field || item.name || "");
+            if (field.toLowerCase() !== want) continue;
+            if (item.value == null) continue;
+            var val = String(item.value);
+            if (val) parts.push(val);
         }
+        return parts.join(", ");
+    }
+    var keys = Object.keys(headers);
+    for (i = 0; i < keys.length; i++) {
+        if (keys[i].toLowerCase() !== want) continue;
+        var v = headers[keys[i]];
+        if (Array.isArray(v)) {
+            return v.filter(function (x) { return x != null && String(x).length; }).map(String).join(", ");
+        }
+        return v == null ? "" : String(v);
     }
     return "";
 }
@@ -394,7 +436,7 @@ function cmccOnRequestHeader() {
 
 function cmccOnRequestBody() {
     var url = ($request && $request.url) || "";
-    var body = ($request && $request.body) || "";
+    var body = cmccBodyString($request && $request.body);
     var headers = ($request && $request.headers) || {};
     if (/\/qwhdsso\/appTokenLogin/i.test(url)) {
         var obj = null;
@@ -436,7 +478,7 @@ function cmccOnRequestBody() {
 
 function cmccOnResponse() {
     var headers = ($response && $response.headers) || {};
-    var body = ($response && $response.body) || "";
+    var body = cmccBodyString($response && $response.body);
     var map = cmccCookieMap(cmccHeader(headers, "set-cookie"));
     if (map.QWHD_SESSION_TOKEN) {
         var parts = [];
